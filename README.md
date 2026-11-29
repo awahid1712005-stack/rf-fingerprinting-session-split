@@ -52,6 +52,40 @@ IQ slice of shape (2, 198). A packet decision averages the probabilities of 8 sl
 Training uses Adam with a 1e-3 learning rate and cosine decay over 30 epochs, keeping the
 epoch with the best validation accuracy.
 
+## Baseline: the model learns the channel
+
+With the generator's default settings, every packet in a session goes through the same
+static multipath channel, and the receiver does not equalise it. The baseline CNN then
+reaches **99.8% training accuracy but only 15.6% on unseen test sessions**, barely above
+the 10% chance level. It has learned to recognise each session's channel, not the
+transmitter's hardware. `eval_v2.py` also reports a "session purity" score for this
+reason: values near 1 mean the model gives almost every packet of a session the same
+label, whatever device sent it.
+
+Reproduce the baseline (default flags: one channel per session, no equalisation):
+
+```bash
+python generate_rq4_dataset_v2.py --out rq4_dataset_v2
+python train_baseline.py --data rq4_dataset_v2 --save model_A.pt
+python eval_v2.py --data rq4_dataset_v2 --model model_A.pt --out results_A.json
+```
+
+The log of this baseline run was not kept, so the commands above are the way to check it.
+
+**The fix** has two parts, one in training data and one in the receiver:
+
+- `--train-channel per_packet` gives every training packet its own random multipath
+  channel. The channel no longer stays fixed within a session, so it stops being a useful
+  shortcut and the model has to use the device impairments instead.
+- `--equalize` adds a classical step at the receiver: it estimates the channel from the
+  802.11 Long Training Field (LTF) and removes it with minimum mean square error (MMSE)
+  equalisation before the packet reaches the CNN.
+
+Test packets and attack packets are generated identically in both cases. Only the training
+channel and the receiver change. Together with batch normalisation, a cosine learning-rate
+schedule and more training sessions (v4), accuracy on unseen sessions rises from 15.6% to
+56.8% per packet.
+
 ## Results (v4, unseen test sessions, chance = 10%)
 
 | Metric | Accuracy |
@@ -74,6 +108,11 @@ Attack packets accepted as the identity they claim (lower is better for security
 | Smart CFO spoof | 2.9% |
 | Replay | 26.5% |
 
+This is the share of attack packets for which the closed-set classifier outputs the claimed
+identity. `eval_v2.py` now also computes the equal error rate (EER) for each attack set,
+using the probability given to the claimed identity as the score. EER figures will be added
+here after the v4 model is retrained, because the trained weights from the original run were not kept.
+
 Findings:
 
 - Accuracy depends strongly on how far a device is from the nominal radio. Device 3
@@ -89,7 +128,8 @@ Findings:
 ```bash
 pip install -r requirements.txt
 
-# 1. Build the dataset (v3 base set, extra training sessions, then merge into v4)
+# 1. Build the dataset (v3 base set, extra training sessions, then merge into v4).
+#    --train-channel per_packet and --equalize are the fix explained above.
 python generate_rq4_dataset_v2.py --out rq4_dataset_v3_ppc_eq --train-channel per_packet --equalize
 python generate_rq4_dataset_v2.py --out rq4_extra_2027 --stream-seed 2027 --split-sessions 8,2,0 --rogues 0 --train-channel per_packet --equalize
 python merge_datasets.py --base rq4_dataset_v3_ppc_eq --extra rq4_extra_2027 --out rq4_dataset_v4
@@ -113,7 +153,7 @@ python eval_multiburst.py --data rq4_dataset_v4 --model model_B_v4.pt --batch-no
 | `rq4_model.py` | PyTorch baseline CNN |
 | `rq4_data.py` | Dataset loading, random slicing and probability averaging |
 | `train_baseline.py` | Training loop |
-| `eval_v2.py` | Per-packet, per-SNR and per-device accuracy, confusion matrix and attack acceptance |
+| `eval_v2.py` | Per-packet, per-SNR and per-device accuracy, confusion matrix, session purity, attack acceptance and EER |
 | `eval_multiburst.py` | Accuracy when several packets are combined |
 | `results/` | v4 results and training log, plus an earlier long run on v3 data |
 

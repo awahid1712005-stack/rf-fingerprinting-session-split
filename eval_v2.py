@@ -7,6 +7,13 @@ For the unknown / spoof sets it reports how often the closed-set model
 outputs the identity the packet claims (i.e. how often the attacker would
 be accepted if the classifier output were used for authentication).
 
+It also reports the equal error rate (EER) for each attack set. The score of a
+packet is the probability the model gives to the identity the packet claims.
+Genuine test packets are scored against their own identity, attack packets
+against the identity they claim. Sweeping a threshold over the score gives the
+false accept rate (FAR, attack packets at or above the threshold) and the false
+reject rate (FRR, genuine packets below it); the EER is where the two are equal.
+
     python eval_v2.py --data rq4_dataset_v2 --model model_A.pt --out results_A.json
     python eval_v2.py --data rq4_dataset_v2 --model model_B.pt --batch-norm --max-start 122 --out results_B.json
 """
@@ -20,6 +27,16 @@ import torch
 
 from rq4_data import load_rq4, packet_slices
 from rq4_model import BaselineCNN
+
+
+def equal_error_rate(genuine, impostor):
+    """EER and its threshold from genuine and impostor scores (higher = more genuine)."""
+    genuine, impostor = np.asarray(genuine, float), np.asarray(impostor, float)
+    thr = np.unique(np.concatenate([genuine, impostor, [np.inf]]))
+    far = np.array([np.mean(impostor >= t) for t in thr])
+    frr = np.array([np.mean(genuine < t) for t in thr])
+    i = int(np.argmin(np.abs(far - frr)))
+    return float((far[i] + frr[i]) / 2), float(thr[i])
 
 
 @torch.no_grad()
@@ -76,14 +93,18 @@ def main():
         [np.bincount(pred[ses == s]).max() / np.sum(ses == s) for s in np.unique(ses)]))
     res["mean_max_prob_genuine"] = float(prob.max(1).mean())
 
+    genuine_score = prob[np.arange(len(te)), y[te]]
     res["attacks"] = {}
     for name in ["unknown", "spoof_smart", "spoof_replay"]:
         idx = np.array(part[name])
         pa, _ = run(model, X, idx, stats, args.max_start)
+        eer, eer_thr = equal_error_rate(genuine_score, pa[np.arange(len(idx)), claimed[idx]])
         res["attacks"][name] = {
             "packets": int(len(idx)),
             "accepted_as_claimed_id": float(np.mean(pa.argmax(1) == claimed[idx])),
             "mean_max_prob": float(pa.max(1).mean()),
+            "eer": eer,
+            "eer_threshold": eer_thr,
         }
     with open(args.out, "w") as f:
         json.dump(res, f, indent=1)
