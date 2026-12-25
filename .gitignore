@@ -19,3 +19,9 @@ rq4_dataset*/
 rq4_extra*/
 *.pt
 *.npy
+rq4_matlab_dataset*/
+rq4_matlab_test*/
+rq4_octave_dataset*/
+rq4_octave_test*/
+oracle_dataset/
+*.mat

@@ -123,6 +123,21 @@ Findings:
 - Validation accuracy fluctuates between epochs (see `results/log_B_v4.txt`), which is why
   the best epoch is selected by validation accuracy (epoch 23, 50.9%).
 
+## Other dataset builders
+
+The same session-split idea is also implemented outside Sionna, closer to how real
+RF fingerprinting datasets are recorded:
+
+| Folder | What it builds | Needs |
+|---|---|---|
+| [`matlab/`](matlab) | The pipeline of Figure 2 in Jian et al. 2020: a simulated WiFi network on channels 1, 6 and 11, a wideband sniffer recording, band filtering, partial equalisation (CFO correction) and slicing. Each device gets its own fingerprint through a custom channel model. Includes `mat_to_npy.py` to convert the output for the PyTorch code | MATLAB R2026a with WLAN, Wireless Network, Communications and Signal Processing Toolboxes |
+| [`octave/`](octave) | The same pipeline written from scratch: 10 devices, an 80 MHz recording with every packet annotated, session split, and NumPy output | GNU Octave 8.4, no packages |
+| [`oracle-simulation/`](oracle-simulation) | A simulated dataset in the style of the ORACLE paper (Sankhe et al., INFOCOM 2019): 16 identical-model radios with deliberately added IQ imbalance, raw-IQ and demodulated-symbol datasets, and the paper's Figures 1, 2, 9 and 12 | GNU Octave, no packages |
+
+![Octave capture: wideband spectrogram with every packet boxed](docs/figures/octave_capture_session01.png)
+
+*Spectrogram of one simulated session from the Octave builder. Every device packet is boxed, as in Figure 2 of Jian et al. 2020.*
+
 ## How to run
 
 ```bash
@@ -156,6 +171,8 @@ python eval_multiburst.py --data rq4_dataset_v4 --model model_B_v4.pt --batch-no
 | `eval_v2.py` | Per-packet, per-SNR and per-device accuracy, confusion matrix, session purity, attack acceptance and EER |
 | `eval_multiburst.py` | Accuracy when several packets are combined |
 | `results/` | v4 results and training log, plus an earlier long run on v3 data |
+| `matlab/`, `octave/`, `oracle-simulation/` | Dataset builders in MATLAB and GNU Octave (see above), each with its own README |
+| `docs/figures/` | Figures used in this README |
 
 ## Next steps
 
